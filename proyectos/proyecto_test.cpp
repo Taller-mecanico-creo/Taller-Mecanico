@@ -2,6 +2,7 @@
 #include <fstream>
 #include <iomanip>
 #include <ctime>
+#include <cstdio>
 #include <windows.h>
 #include <direct.h> // mkdir en Windows
 #include <io.h> // para _isatty y _fileno en Windows
@@ -135,6 +136,19 @@ struct TopRepuesto {
     char codigo[20];
     char nombre[100];
     int  unidadesConsumidas;
+};
+
+struct ProblemaIntegridad {
+    char descripcion[220];
+};
+
+struct ResultadoIntegridad {
+    int numVehiculos;
+    int numMecanicos;
+    int numRepuestos;
+    int numOrdenes;
+    int totalProblemas;
+    ProblemaIntegridad problemas[100];
 };
 
 //=============================
@@ -671,6 +685,24 @@ char aMinuscula(char c){
     return c;
 }
 
+void copiarEnMayusculas(char* destino, const char* origen, int maxLen) {
+    if (destino == nullptr || maxLen <= 0) return;
+    if (origen == nullptr) {
+        destino[0] = '\0';
+        return;
+    }
+    int i = 0;
+    while (origen[i] != '\0' && i < maxLen - 1) {
+        char c = origen[i];
+        if (c >= 'a' && c <= 'z') {
+            c = static_cast<char>(c - 32);
+        }
+        destino[i] = c;
+        i++;
+    }
+    destino[i] = '\0';
+}
+
 bool compararCadenasExactas(const char* s1, const char* s2){
     int i = 0;
     while (s1[i] != '\0' && s2[i] != '\0'){
@@ -746,6 +778,31 @@ bool validarCedula(const char* cedula){
     return true;
 }
 
+void obtenerFechaActualISO(char* salida, int maxLen) {
+    if (salida == nullptr || maxLen < 11) return;
+    time_t t = time(nullptr);
+    tm* ahora = localtime(&t);
+    if (ahora == nullptr) {
+        copiarCadenaSegura(salida, "2026-01-01", maxLen);
+        return;
+    }
+    int anio = ahora->tm_year + 1900;
+    int mes  = ahora->tm_mon + 1;
+    int dia  = ahora->tm_mday;
+
+    salida[0]  = static_cast<char>((anio / 1000) % 10 + '0');
+    salida[1]  = static_cast<char>((anio / 100) % 10 + '0');
+    salida[2]  = static_cast<char>((anio / 10) % 10 + '0');
+    salida[3]  = static_cast<char>(anio % 10 + '0');
+    salida[4]  = '-';
+    salida[5]  = static_cast<char>((mes / 10) + '0');
+    salida[6]  = static_cast<char>((mes % 10) + '0');
+    salida[7]  = '-';
+    salida[8]  = static_cast<char>((dia / 10) + '0');
+    salida[9]  = static_cast<char>((dia % 10) + '0');
+    salida[10] = '\0';
+}
+
 bool esBisiesto(int anio){
     return (anio % 4 == 0 && anio % 100 != 0) || (anio % 400 == 0);
 }
@@ -787,6 +844,7 @@ bool pedirConfirmacion(const char* mensaje){
         cin.ignore(10000, '\n');
         return false;
     }
+    cin.ignore(10000, '\n');
     return (resp == 'S' || resp == 's');
 }
 
@@ -816,6 +874,10 @@ CodigoResultado agregarVehiculo(Vehiculo datos, int &idAsignado){
         return RES_DATOS_INVALIDOS;
     }   
     
+    char placaNorm[10]{};
+    copiarEnMayusculas(placaNorm, datos.placa, 10);
+    copiarCadenaSegura(datos.placa, placaNorm, 10);
+
     //Validar que la placa no este duplicada
     Vehiculo existente;
     if(buscarVehiculoPorPlaca(datos.placa, existente) == RES_OK){
@@ -835,11 +897,16 @@ CodigoResultado buscarVehiculoPorID(int id, Vehiculo &salida, long* posBytesLeid
 CodigoResultado buscarVehiculoPorPlaca(const char* placa, Vehiculo &salida){
     if (placa == nullptr || placa[0] == '\0') return RES_DATOS_INVALIDOS;
 
+    char placaBuscadaNorm[10]{};
+    copiarEnMayusculas(placaBuscadaNorm, placa, 10);
+
     int totalVehiculos = persistenciaObtenerTotalRegistros(RUTA_VEHICULOS);
     for (int i = 1; i <= totalVehiculos; i++) {
         Vehiculo v;
         if (persistenciaLeerVehiculoPorID(i, v) == RES_OK){
-            if (!v.eliminado && compararCadenasExactas(v.placa, placa)) {
+            char placaRegNorm[10]{};
+            copiarEnMayusculas(placaRegNorm, v.placa, 10);
+            if (!v.eliminado && compararCadenasExactas(placaRegNorm, placaBuscadaNorm)) {
                 salida = v;
                 return RES_OK;
             }
@@ -1352,7 +1419,13 @@ CodigoResultado agregarRepuestoAOrden(int idOrden, int idRepuesto, int cantidad)
         orden.numDetalles++;
     }
 
-    return persistenciaSobrescribirOrden(orden);
+    CodigoResultado resOrd = persistenciaSobrescribirOrden(orden);
+    if (resOrd != RES_OK) {
+        rep.stock += cantidad;
+        persistenciaSobrescribirRepuesto(rep);
+        return resOrd;
+    }
+    return RES_OK;
 }
 
 CodigoResultado quitarRepuestoDeOrden(int idOrden, int idRepuesto){
@@ -1402,9 +1475,17 @@ CodigoResultado quitarRepuestoDeOrden(int idOrden, int idRepuesto){
     return persistenciaSobrescribirOrden(orden);
 }
 
-CodigoResultado cerrarOrden(int idOrden, float manoObra, const char* fechaCierre){
-    if (idOrden <= 0 || manoObra < 0.0f || fechaCierre == nullptr || !validarFecha(fechaCierre)) {
+CodigoResultado cerrarOrden(int idOrden, float manoObra, const char* fechaCierre = nullptr){
+    if (idOrden <= 0 || manoObra < 0.0f) {
         return RES_DATOS_INVALIDOS;
+    }
+
+    char fechaActual[11]{};
+    if (fechaCierre != nullptr && fechaCierre[0] != '\0') {
+        if (!validarFecha(fechaCierre)) return RES_DATOS_INVALIDOS;
+        copiarCadenaSegura(fechaActual, fechaCierre, 11);
+    } else {
+        obtenerFechaActualISO(fechaActual, 11);
     }
 
     OrdenServicio orden;
@@ -1413,7 +1494,7 @@ CodigoResultado cerrarOrden(int idOrden, float manoObra, const char* fechaCierre
         return resO;
     }
 
-    if (!compararCadenasExactas(orden.estado, "ABIERTA")) {
+    if (!compararCadenasExactas(orden.estado, "ABIERTA")){
         return RES_ORDEN_NO_ABIERTA;
     }
 
@@ -1422,21 +1503,8 @@ CodigoResultado cerrarOrden(int idOrden, float manoObra, const char* fechaCierre
     }
 
     orden.manoObra = manoObra;
-
-    int i = 0;
-    while (fechaCierre[i] != '\0' && i < 10) {
-        orden.fechaCierre[i] = fechaCierre[i];
-        i++;
-    }
-    orden.fechaCierre[i] = '\0';
-
-    const char* estCerrada = "CERRADA";
-    i = 0;
-    while (estCerrada[i] != '\0' && i < 11) {
-        orden.estado[i] = estCerrada[i];
-        i++;
-    }
-    orden.estado[i] = '\0';
+    copiarCadenaSegura(orden.fechaCierre, fechaActual, 11);
+    copiarCadenaSegura(orden.estado, "CERRADA", 12);
 
     return persistenciaSobrescribirOrden(orden);
 }
@@ -1497,10 +1565,12 @@ float calcularTotalOrden(const OrdenServicio &orden) {
 CodigoResultado listarOrdenesPorEstado(const char* estadoBuscado, OrdenServicio resultados[], int &cantidad, bool &hayMas){
     cantidad = 0;
     hayMas   = false;
-
     if (estadoBuscado == nullptr || estadoBuscado[0] == '\0'){
         return RES_DATOS_INVALIDOS;
     }
+
+    char estadoNorm[12]{};
+    copiarEnMayusculas(estadoNorm, estadoBuscado, 12);
 
     int totalOrdenes = persistenciaObtenerTotalRegistros(RUTA_ORDENES);
     if (totalOrdenes == 0) {
@@ -1510,7 +1580,7 @@ CodigoResultado listarOrdenesPorEstado(const char* estadoBuscado, OrdenServicio 
     for (int id = 1; id <= totalOrdenes; id++) {
         OrdenServicio o;
         if (persistenciaLeerOrdenPorID(id, o) == RES_OK) {
-            if (!o.eliminado && compararCadenasExactas(o.estado, estadoBuscado)) {
+            if (!o.eliminado && compararCadenasExactas(o.estado, estadoNorm)) {
                 if (cantidad < MAX_RESULTADOS) {
                     resultados[cantidad] = o;
                     cantidad++;
@@ -1560,28 +1630,36 @@ CodigoResultado listarOrdenesPorVehiculo(int idVehiculo, OrdenServicio resultado
 //         MÓDULO DE MANTENIMIENTO: INTEGRIDAD Y BACKUP
 // ============================================================================
 
+void registrarProblemaIntegridad(ResultadoIntegridad &res, const char* msg) {
+    if (res.totalProblemas < 100) {
+        copiarCadenaSegura(res.problemas[res.totalProblemas].descripcion, msg, 220);
+    }
+    res.totalProblemas++;
+}
+
 // Auxiliar de persistencia/mantenimiento: cuenta registros físicos reales vs Header
-int verificarHeaderArchivo(const char* ruta, const char* nombreArchivo, int &totalRealesOut) {
+void verificarHeaderArchivo(const char* ruta, const char* nombreArchivo, int &totalRealesOut, ResultadoIntegridad &res) {
     totalRealesOut = 0;
-    int problemas = 0;
+    char buffer[220]{};
 
     ArchivoHeader h;
     if (!leerHeader(ruta, h)) {
-        cout << "ROTO: No se pudo leer el ArchivoHeader de " << nombreArchivo << endl;
-        return 1;
+        snprintf(buffer, sizeof(buffer), "ROTO: No se pudo leer el ArchivoHeader de %s", nombreArchivo);
+        registrarProblemaIntegridad(res, buffer);
+        return;
     }
 
     ifstream archivo(ruta, ios::binary);
     if (!archivo.is_open()) {
-        cout << "ROTO: No se pudo abrir " << nombreArchivo << " para verificación." << endl;
-        return 1;
+        snprintf(buffer, sizeof(buffer), "ROTO: No se pudo abrir %s para verificacion.", nombreArchivo);
+        registrarProblemaIntegridad(res, buffer);
+        return;
     }
 
     archivo.seekg(sizeof(ArchivoHeader), ios::beg);
     int contReales  = 0;
     int contActivos = 0;
 
-    // Leemos registro a registro según el tipo de archivo
     if (compararCadenasExactas(nombreArchivo, "vehiculos.bin")) {
         Vehiculo v;
         while (archivo.read(reinterpret_cast<char*>(&v), sizeof(Vehiculo))) {
@@ -1611,103 +1689,78 @@ int verificarHeaderArchivo(const char* ruta, const char* nombreArchivo, int &tot
 
     totalRealesOut = contReales;
 
-    // Verificación: Header vs registros físicos reales
     if (h.cantidadRegistros != contReales) {
-        cout << "ROTO: Header de " << nombreArchivo << " indica " << h.cantidadRegistros
-             << " registros; el archivo contiene " << contReales << endl;
-        problemas++;
+        snprintf(buffer, sizeof(buffer), "ROTO: Header de %s indica %d registros; el archivo contiene %d",
+                 nombreArchivo, h.cantidadRegistros, contReales);
+        registrarProblemaIntegridad(res, buffer);
     }
     if (h.registrosActivos != contActivos) {
-        cout << "ROTO: Header de " << nombreArchivo << " indica " << h.registrosActivos
-             << " registros activos; se contaron " << contActivos << endl;
-        problemas++;
+        snprintf(buffer, sizeof(buffer), "ROTO: Header de %s indica %d registros activos; se contaron %d",
+                 nombreArchivo, h.registrosActivos, contActivos);
+        registrarProblemaIntegridad(res, buffer);
     }
-
-    return problemas;
 }
 
-void verificarIntegridad() {
-    cout << "\n=== VERIFICANDO INTEGRIDAD DE ARCHIVOS BINARIOS ===" << endl;
-    int problemas = 0;
-    int numVehiculos = 0, numMecanicos = 0, numRepuestos = 0, numOrdenes = 0;
+ResultadoIntegridad ejecutarVerificacionIntegridad() {
+    ResultadoIntegridad res{};
+    char buffer[220]{};
 
-    // 1. Verificar Headers contra el tamaño/contenido real
-    problemas += verificarHeaderArchivo(RUTA_VEHICULOS, "vehiculos.bin", numVehiculos);
-    problemas += verificarHeaderArchivo(RUTA_MECANICOS, "mecanicos.bin", numMecanicos);
-    problemas += verificarHeaderArchivo(RUTA_REPUESTOS, "repuestos.bin", numRepuestos);
-    problemas += verificarHeaderArchivo(RUTA_ORDENES,   "ordenes.bin",   numOrdenes);
+    verificarHeaderArchivo(RUTA_VEHICULOS, "vehiculos.bin", res.numVehiculos, res);
+    verificarHeaderArchivo(RUTA_MECANICOS, "mecanicos.bin", res.numMecanicos, res);
+    verificarHeaderArchivo(RUTA_REPUESTOS, "repuestos.bin", res.numRepuestos, res);
+    verificarHeaderArchivo(RUTA_ORDENES,   "ordenes.bin",   res.numOrdenes,   res);
 
-    // 2. Verificar Repuestos con stock negativo
-    for (int idRep = 1; idRep <= numRepuestos; idRep++) {
+    for (int idRep = 1; idRep <= res.numRepuestos; idRep++) {
         Repuesto r;
         if (persistenciaLeerRepuestoPorID(idRep, r) == RES_OK) {
             if (!r.eliminado && r.stock < 0) {
-                cout << "ROTO: Repuesto #" << r.id << " ('" << r.nombre
-                     << "') tiene stock negativo (" << r.stock << ")" << endl;
-                problemas++;
+                snprintf(buffer, sizeof(buffer), "ROTO: Repuesto #%d ('%s') tiene stock negativo (%d)",
+                         r.id, r.nombre, r.stock);
+                registrarProblemaIntegridad(res, buffer);
             }
         }
     }
 
-    // 3. Verificar integridad referencial de cada Orden
-    for (int idOrd = 1; idOrd <= numOrdenes; idOrd++) {
+    for (int idOrd = 1; idOrd <= res.numOrdenes; idOrd++) {
         OrdenServicio o;
         if (persistenciaLeerOrdenPorID(idOrd, o) == RES_OK) {
             bool esAbierta = compararCadenasExactas(o.estado, "ABIERTA");
 
-            //Verificar Vehículo
             Vehiculo v;
             if (persistenciaLeerVehiculoPorID(o.idVehiculo, v) != RES_OK) {
-                cout << "ROTO: Orden #" << o.id << " apunta al vehículo ID " << o.idVehiculo
-                     << " (no existe en vehiculos.bin)" << endl;
-                problemas++;
+                snprintf(buffer, sizeof(buffer), "ROTO: Orden #%d apunta al vehiculo ID %d (no existe en vehiculos.bin)",
+                         o.id, o.idVehiculo);
+                registrarProblemaIntegridad(res, buffer);
             } else if (esAbierta && v.eliminado) {
-                cout << "ROTO: Orden ABIERTA #" << o.id << " apunta al vehículo ID " << o.idVehiculo
-                     << " ('" << v.placa << "') que está eliminado" << endl;
-                problemas++;
+                snprintf(buffer, sizeof(buffer), "ROTO: Orden ABIERTA #%d apunta al vehiculo ID %d ('%s') eliminado",
+                         o.id, o.idVehiculo, v.placa);
+                registrarProblemaIntegridad(res, buffer);
             }
 
-            //Verificar Mecánico (en CERRADA/ANULADA un mecánico de baja es válido)
             Mecanico m;
             if (persistenciaLeerMecanicoPorID(o.idMecanico, m) != RES_OK) {
-                cout << "ROTO: Orden #" << o.id << " apunta al mecánico ID " << o.idMecanico
-                     << " (no existe en mecanicos.bin)" << endl;
-                problemas++;
+                snprintf(buffer, sizeof(buffer), "ROTO: Orden #%d apunta al mecanico ID %d (no existe en mecanicos.bin)",
+                         o.id, o.idMecanico);
+                registrarProblemaIntegridad(res, buffer);
             } else if (esAbierta && m.eliminado) {
-                cout << "ROTO: Orden ABIERTA #" << o.id << " apunta al mecánico ID " << o.idMecanico
-                     << " ('" << m.nombre << "') que está dado de baja" << endl;
-                problemas++;
+                snprintf(buffer, sizeof(buffer), "ROTO: Orden ABIERTA #%d apunta al mecanico ID %d ('%s') de baja",
+                         o.id, o.idMecanico, m.nombre);
+                registrarProblemaIntegridad(res, buffer);
             }
 
-            //Verificar cada línea de detalle de la orden
             for (int j = 0; j < o.numDetalles; j++) {
                 int idRep = o.detalles[j].idRepuesto;
                 Repuesto rep;
                 if (persistenciaLeerRepuestoPorID(idRep, rep) != RES_OK) {
-                    cout << "ROTO: Orden #" << o.id << " (línea " << (j + 1)
-                         << ") apunta al repuesto ID " << idRep << " (no existe en repuestos.bin)" << endl;
-                    problemas++;
+                    snprintf(buffer, sizeof(buffer), "ROTO: Orden #%d (linea %d) apunta al repuesto ID %d (no existe)",
+                             o.id, j + 1, idRep);
+                    registrarProblemaIntegridad(res, buffer);
                 }
             }
         }
     }
 
-    // 4. Cuadro resumen oficial
-    cout << "\n╔═══════════════════════════════════════════════════════╗" << endl;
-    cout << "║         REPORTE DE INTEGRIDAD DEL SISTEMA             ║" << endl;
-    cout << "╠═══════════════════════════════════════════════════════╣" << endl;
-    cout << "║ Vehículos verificados : " << numVehiculos << "\t\t\t\t║" << endl;
-    cout << "║ Mecánicos verificados : " << numMecanicos << "\t\t\t\t║" << endl;
-    cout << "║ Repuestos verificados : " << numRepuestos << "\t\t\t\t║" << endl;
-    cout << "║ Órdenes verificadas   : " << numOrdenes   << "\t\t\t\t║" << endl;
-    cout << "║                                                       ║" << endl;
-    cout << "║ Problemas encontrados : " << problemas    << "\t\t\t\t║" << endl;
-    if (problemas == 0) {
-        cout << "║ Estado: SISTEMA ÍNTEGRO                               ║" << endl;
-    } else {
-        cout << "║ Estado: SISTEMA CON INCONSISTENCIAS                   ║" << endl;
-    }
-    cout << "╚═══════════════════════════════════════════════════════╝" << endl;
+    return res;
 }
 
 // Auxiliar para copiar cualquier archivo binario byte a byte
@@ -2259,8 +2312,8 @@ void uiBuscarVehiculo(){
             if (res == RES_ELIMINADO) {
                 cout << "\n[DEBUG ACCESO ALEATORIO] Registro ubicado en la posicion: " << posBytes << " bytes." << endl;
             }
-        }
             mostrarMensajeResultadoVehiculo(res, "");
+        }
     } else if (op == 2) {
         char placa[10]{};
         cout << "Ingrese la placa: ";
@@ -2974,7 +3027,6 @@ void uiCerrarOrden(){
     cout << "=== CERRAR ORDEN ===" << endl;
     int idO = 0;
     float manoObra = 0.0f;
-    char fecha[11]{};
 
     cout << "ID de la orden: ";
     if (!(cin >> idO)) { cin.clear(); cin.ignore(10000, '\n'); return; }
@@ -2982,8 +3034,9 @@ void uiCerrarOrden(){
     cout << "Costo de mano de obra: ";
     if (!(cin >> manoObra)) { cin.clear(); cin.ignore(10000, '\n'); return; }
 
-    cout << "Fecha cierre (YYYY-MM-DD): ";
-    cin >> fecha;
+    char fechaActual[11]{};
+    obtenerFechaActualISO(fechaActual, 11);
+    cout << "Fecha de cierre a registrar (actual): " << fechaActual << endl;
 
     if (!pedirConfirmacion("\nConfirmar el cierre de la orden?")) {
         cin.ignore(10000, '\n');
@@ -2992,7 +3045,7 @@ void uiCerrarOrden(){
     }
     cin.ignore(10000, '\n');
 
-    CodigoResultado res = cerrarOrden(idO, manoObra, fecha);
+    CodigoResultado res = cerrarOrden(idO, manoObra, fechaActual);
     mostrarMensajeResultadoOrden(res, "Orden cerrada exitosamente.");
 }
 
@@ -3111,7 +3164,9 @@ void uiListarOrdenes() {
 
         CodigoResultado res = listarOrdenesPorEstado(estadoBuscado, lista, cantidad, hayMas);
         if (res == RES_OK && cantidad > 0) {
-            cout << "\n--- ORDENES CON ESTADO: " << estadoBuscado << " (" << cantidad << ") ---" << endl;
+            char estadoNorm[15]{};
+            copiarEnMayusculas(estadoNorm, estadoBuscado, 15);
+            cout << "\n--- ORDENES CON ESTADO: " << estadoNorm << " (" << cantidad << ") ---" << endl;
             for (int i = 0; i < cantidad; i++) {
                 Vehiculo v{};
                 bool okV = (buscarVehiculoPorID(lista[i].idVehiculo, v, nullptr) == RES_OK);
@@ -3135,15 +3190,19 @@ void uiListarOrdenes() {
 
         CodigoResultado res = listarOrdenesPorVehiculo(idV, lista, cantidad, hayMas);
         if (res == RES_OK && cantidad > 0) {
-            cout << "\n--- HISTORIAL DE ORDENES DEL VEHICULO ID " << idV << " (" << cantidad << ") ---" << endl;
+           Vehiculo v{};
+            bool okV = (buscarVehiculoPorID(idV, v, nullptr) == RES_OK);
+            cout << "\n--- HISTORIAL DE ORDENES DEL VEHICULO #" << idV
+                 << (okV ? (string(" (") + v.placa + " - " + v.marca + " " + v.modelo + ")") : string(""))
+                 << " (" << cantidad << ") ---" << endl;
             for (int i = 0; i < cantidad; i++) {
+                Mecanico m{};
+                bool okM = (persistenciaLeerMecanicoPorID(lista[i].idMecanico, m, nullptr) == RES_OK);
                 cout << "Orden #" << lista[i].id
                      << " | Estado: " << lista[i].estado
                      << " | Apertura: " << lista[i].fechaApertura
+                     << " | Mecanico: " << (okM ? m.nombre : "N/D")
                      << " | Total: $" << calcularTotalOrden(lista[i]) << endl;
-            }
-            if (hayMas) {
-                cout << "[AVISO] Existen mas ordenes registradas (limite de " << MAX_RESULTADOS << " por consulta)." << endl;
             }
         } else {
             mostrarMensajeResultadoOrden(res, "");
@@ -3185,6 +3244,32 @@ void uiReporteHistorialVehiculo() {
     cin >> setw(10) >> placa;
     cin.ignore(10000, '\n');
     reporteHistorialVehiculo(placa);
+}
+
+void uiVerificarIntegridad() {
+    cout << "\n=== VERIFICANDO INTEGRIDAD DE ARCHIVOS BINARIOS ===" << endl;
+    ResultadoIntegridad res = ejecutarVerificacionIntegridad();
+
+    int mostrables = (res.totalProblemas < 100) ? res.totalProblemas : 100;
+    for (int i = 0; i < mostrables; i++) {
+        cout << res.problemas[i].descripcion << endl;
+    }
+
+    cout << "\n╔═══════════════════════════════════════════════════════╗" << endl;
+    cout << "║         REPORTE DE INTEGRIDAD DEL SISTEMA             ║" << endl;
+    cout << "╠═══════════════════════════════════════════════════════╣" << endl;
+    cout << "║ Vehículos verificados : " << res.numVehiculos   << "\t\t\t\t║" << endl;
+    cout << "║ Mecánicos verificados : " << res.numMecanicos   << "\t\t\t\t║" << endl;
+    cout << "║ Repuestos verificados : " << res.numRepuestos   << "\t\t\t\t║" << endl;
+    cout << "║ Órdenes verificadas   : " << res.numOrdenes     << "\t\t\t\t║" << endl;
+    cout << "║                                                       ║" << endl;
+    cout << "║ Problemas encontrados : " << res.totalProblemas << "\t\t\t\t║" << endl;
+    if (res.totalProblemas == 0) {
+        cout << "║ Estado: SISTEMA ÍNTEGRO                               ║" << endl;
+    } else {
+        cout << "║ Estado: SISTEMA CON INCONSISTENCIAS                   ║" << endl;
+    }
+    cout << "╚═══════════════════════════════════════════════════════╝" << endl;
 }
 
 void uiErrorInicializacionSistema() {
@@ -3727,7 +3812,7 @@ int main () {
                     switch (mayuya2) {
                         case 1:
                             cin.ignore(10000, '\n');
-                            verificarIntegridad();
+                            uiVerificarIntegridad();
                             pausar();
                             limpiar();
                             break;
