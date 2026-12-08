@@ -1,5 +1,6 @@
 #include <iostream>
-#include <fstream> 
+#include <fstream>
+#include <iomanip>
 #include <ctime>
 #include <windows.h>
 #include <direct.h> // mkdir en Windows
@@ -17,6 +18,7 @@ const char* RUTA_MECANICOS = "datos/mecanicos.bin";
 const char* RUTA_REPUESTOS = "datos/repuestos.bin";
 const char* RUTA_ORDENES   = "datos/ordenes.bin";
 
+const int MAX_TOP_REPUESTOS = 10;
 // enum (Códigos de retorno para especificar tipo de error)
 enum CodigoResultado {
     RES_OK = 0,
@@ -126,6 +128,13 @@ struct OrdenServicio {
     bool eliminado;        // no se elimina: siempre false
     time_t fechaCreacion;
     time_t fechaUltimaModificacion; 
+};
+
+struct TopRepuesto {
+    int  id;
+    char codigo[20];
+    char nombre[100];
+    int  unidadesConsumidas;
 };
 
 //=============================
@@ -737,25 +746,37 @@ bool validarCedula(const char* cedula){
     return true;
 }
 
+bool esBisiesto(int anio){
+    return (anio % 4 == 0 && anio % 100 != 0) || (anio % 400 == 0);
+}
+
 bool validarFecha(const char* f){
+    if (f == nullptr) return false;
+
     int len = 0;
     while (f[len] != '\0') len++;
     if (len != 10) return false;
     if (f[4] != '-' || f[7] != '-') return false;
 
-    for (int i = 0; i < 10; i++){
-        if (i == 4 || i == 7)continue;
+    for (int i = 0; i < 10; i++) {
+        if (i == 4 || i == 7) continue;
         if (f[i] < '0' || f[i] > '9') return false;
     }
 
     int anio = (f[0] - '0') * 1000 + (f[1] - '0') * 100 + (f[2] - '0') * 10 + (f[3] - '0');
     int mes  = (f[5] - '0') * 10 + (f[6] - '0');
     int dia  = (f[8] - '0') * 10 + (f[9] - '0');
-    
+
     if (anio < 1950 || anio > 2100) return false;
     if (mes < 1 || mes > 12) return false;
-    if (dia < 1 || dia > 31) return false;
-    return true;
+
+    int diasPorMes[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    int maxDias = diasPorMes[mes - 1];
+    if (mes == 2 && esBisiesto(anio)) {
+        maxDias = 29;
+    }
+
+    return (dia >= 1 && dia <= maxDias);
 }
 
 bool pedirConfirmacion(const char* mensaje){
@@ -877,14 +898,14 @@ CodigoResultado listarVehiculos(Vehiculo resultados[], int &cantidad, bool &hayM
     return (cantidad > 0) ? RES_OK : RES_NO_EXISTE;
 }
 
-CodigoResultado actualizarVehiculo(int id, Vehiculo nuevosDatos){
+CodigoResultado actualizarVehiculo(int id, Vehiculo nuevosDatos) {
     Vehiculo actual;
     CodigoResultado res = persistenciaLeerVehiculoPorID(id, actual);
     if (res != RES_OK) return res;
     if (actual.eliminado) return RES_ELIMINADO;
 
-    // Validar que los nuevos datos sean validos
-    if (nuevosDatos.anio < 1950 || nuevosDatos.anio > 2027){
+    if (nuevosDatos.anio < 1950 || nuevosDatos.anio > 2027 ||
+        nuevosDatos.kilometraje < 0 || nuevosDatos.kilometraje < actual.kilometraje) {
         return RES_DATOS_INVALIDOS;
     }
 
@@ -893,48 +914,15 @@ CodigoResultado actualizarVehiculo(int id, Vehiculo nuevosDatos){
         nuevosDatos.telefonoPropietario[0] == '\0') {
         return RES_DATOS_INVALIDOS;
     }
-    //Actualizamos los campos numericos directamente
+
     actual.anio = nuevosDatos.anio;
+    actual.kilometraje = nuevosDatos.kilometraje;
 
-    //Copiamos la marca caracter por caracter
-    int i = 0;
-    while(nuevosDatos.marca[i] != '\0' && i < 49){
-        actual.marca[i] = nuevosDatos.marca[i];
-        i++;
-    }
-    actual.marca[i] = '\0';
-
-    //Copiamos el modelo caracter por caracter
-    i = 0;
-    while(nuevosDatos.modelo[i] != '\0' && i < 49){
-        actual.modelo[i] = nuevosDatos.modelo[i];
-        i++;
-    }
-    actual.modelo[i] = '\0';
-
-    //Copiamos el nombre del propietario caracter a caracter
-    i = 0;
-    while(nuevosDatos.nombrePropietario[i] != '\0' && i < 99){
-        actual.nombrePropietario[i] = nuevosDatos.nombrePropietario[i];
-        i++;
-    }
-    actual.nombrePropietario[i] = '\0';
-
-    //Copiamos la cedula del propietario caracter a caracter
-    i = 0;
-    while (nuevosDatos.cedulaPropietario[i] != '\0' && i < 19) {
-        actual.cedulaPropietario[i] = nuevosDatos.cedulaPropietario[i];
-        i++;
-    }
-    actual.cedulaPropietario[i] = '\0';
-
-    //Copiamos la cedula del propietario caracter a caracter
-    i = 0;
-    while (nuevosDatos.telefonoPropietario[i] != '\0' && i < 19) {
-        actual.telefonoPropietario[i] = nuevosDatos.telefonoPropietario[i];
-        i++;
-    }
-    actual.telefonoPropietario[i] = '\0';
+    copiarCadenaSegura(actual.marca, nuevosDatos.marca, 50);
+    copiarCadenaSegura(actual.modelo, nuevosDatos.modelo, 50);
+    copiarCadenaSegura(actual.nombrePropietario, nuevosDatos.nombrePropietario, 100);
+    copiarCadenaSegura(actual.cedulaPropietario, nuevosDatos.cedulaPropietario, 20);
+    copiarCadenaSegura(actual.telefonoPropietario, nuevosDatos.telefonoPropietario, 20);
 
     return persistenciaSobrescribirVehiculo(actual);
 }
@@ -944,15 +932,17 @@ CodigoResultado eliminarVehiculo(int id){
     CodigoResultado res = persistenciaLeerVehiculoPorID(id, v);
     if (res != RES_OK) return res;
     if (v.eliminado) return RES_ELIMINADO;
+
     int totalOrdenes = persistenciaObtenerTotalRegistros(RUTA_ORDENES);
     for (int idOrden = 1; idOrden <= totalOrdenes; idOrden++){
         OrdenServicio o;
         if (persistenciaLeerOrdenPorID(idOrden, o) == RES_OK){
-            if (o.idVehiculo == id){
+            if (!o.eliminado && o.idVehiculo == id){
                 return RES_TIENE_RELACIONES;
             }
         }
     }
+
     return persistenciaEliminarVehiculo(id);
 }
 
@@ -1819,15 +1809,17 @@ void reporteHistorialVehiculo(const char* placaBuscada) {
         return;
     }
 
-    cout << "\n╔════════════════════════════════════════════════════════════════╗" << endl;
-    cout << "║                 REPORTE 1: HISTORIAL DE VEHÍCULO               ║" << endl;
-    cout << "╠════════════════════════════════════════════════════════════════╣" << endl;
-    cout << "║ Vehículo    : #" << v.id << " - " << v.placa << " (" << v.marca << " " << v.modelo << " " << v.anio << ")" << endl;
+    cout << "\n╔════════════════════════════════════════════════════════════════════════╗" << endl;
+    cout << "║                     REPORTE 1: HISTORIAL DE VEHÍCULO                   ║" << endl;
+    cout << "╠════════════════════════════════════════════════════════════════════════╣" << endl;
+    cout << "║ Vehículo    : #" << left << setw(4) << v.id
+         << " - " << setw(8) << v.placa
+         << "(" << v.marca << " " << v.modelo << " " << v.anio << ")" << endl;
     cout << "║ Kilometraje : " << v.kilometraje << " km" << endl;
     cout << "║ Propietario : " << v.nombrePropietario << " (CI: " << v.cedulaPropietario << ")" << endl;
-    cout << "╠════════╦════════════╦══════════════════════╦══════════╦════════╣" << endl;
-    cout << "║ Orden  ║ Fecha      ║ Mecánico             ║ Estado   ║ Total  ║" << endl;
-    cout << "╠════════╬════════════╬══════════════════════╬══════════╬════════╣" << endl;
+    cout << "╠════════╦════════════╦══════════════════════╦══════════╦══════════════╣" << endl;
+    cout << "║ Orden  ║ Fecha      ║ Mecánico             ║ Estado   ║ Total        ║" << endl;
+    cout << "╠════════╬════════════╬══════════════════════╬══════════╬══════════════╣" << endl;
 
     int totalOrdenes = persistenciaObtenerTotalRegistros(RUTA_ORDENES);
     float totalFacturadoCerradas = 0.0f;
@@ -1851,28 +1843,25 @@ void reporteHistorialVehiculo(const char* placaBuscada) {
                     totalFacturadoCerradas += totalOrden;
                 }
 
-                cout << "║ #" << o.id << "\t ║ " << o.fechaApertura << " ║ "
-                     << nombreMec << "\t ║ " << o.estado << " ║ $" << totalOrden << " ║" << endl;
+                cout << "║ #" << left << setw(5) << o.id
+                     << " ║ " << setw(10) << o.fechaApertura
+                     << " ║ " << setw(20) << nombreMec
+                     << " ║ " << setw(8) << o.estado
+                     << " ║ $" << right << setw(11) << fixed << setprecision(2) << totalOrden
+                     << " ║" << left << defaultfloat << endl;
             }
         }
     }
 
     if (contOrdenes == 0) {
-        cout << "║          Este vehículo no registra órdenes de servicio.        ║" << endl;
+        cout << "║          Este vehículo no registra órdenes de servicio.                ║" << endl;
     }
-    cout << "╠════════╩════════════╩══════════════════════╩══════════╬════════╣" << endl;
-    cout << "║ TOTAL FACTURADO (Solo órdenes CERRADAS)               ║ $" << totalFacturadoCerradas << " ║" << endl;
-    cout << "╚═══════════════════════════════════════════════════════╩════════╝" << endl;
+    cout << "╠════════╩════════════╩══════════════════════╩══════════╬══════════════╣" << endl;
+    cout << "║ " << left << setw(55) << "TOTAL FACTURADO (Solo órdenes CERRADAS)"
+         << " ║ $" << right << setw(11) << fixed << setprecision(2) << totalFacturadoCerradas
+         << " ║" << left << defaultfloat << endl;
+    cout << "╚═════════════════════════════════════════════════════════╩══════════════╝" << endl;
 }
-
-// Estructura auxiliar para mantener solo el Top 10 en RAM
-const int MAX_TOP_REPUESTOS = 10;
-struct TopRepuesto {
-    int  id;
-    char codigo[20];
-    char nombre[100];
-    int  unidadesConsumidas;
-};
 
 // Reporte 2: Los 10 repuestos más utilizados en órdenes CERRADAS
 void reporteRepuestosMasUtilizados() {
@@ -1944,8 +1933,11 @@ void reporteRepuestosMasUtilizados() {
         cout << "║      No hay repuestos consumidos en órdenes CERRADAS aún.         ║" << endl;
     } else {
         for (int i = 0; i < cantidadEnTop; i++) {
-            cout << "║ #" << (i + 1) << "   ║ " << top[i].codigo << "\t      ║ "
-                 << top[i].nombre << "\t ║    " << top[i].unidadesConsumidas << "     ║" << endl;
+            cout << "║ #" << left << setw(3) << (i + 1)
+                 << " ║ " << setw(12) << top[i].codigo
+                 << " ║ " << setw(32) << top[i].nombre
+                 << " ║ " << right << setw(8) << top[i].unidadesConsumidas
+                 << " ║" << left << endl;
         }
     }
     cout << "╚══════╩══════════════╩══════════════════════════════════╩══════════╝" << endl;
@@ -1963,7 +1955,6 @@ void reporteFacturacionPorMecanico() {
     if (totalMecanicos == 0) {
         cout << "║        No hay mecánicos registrados en el sistema.       ║" << endl;
     }
-
     for (int idMec = 1; idMec <= totalMecanicos; idMec++) {
         Mecanico m;
         if (persistenciaLeerMecanicoPorID(idMec, m) != RES_OK) continue;
@@ -1985,10 +1976,24 @@ void reporteFacturacionPorMecanico() {
             }
         }
 
-        cout << "║ " << m.nombre;
-        if (m.eliminado) cout << " (BAJA)";
-        cout << "\t ║     " << ordenesCerradas << "     ║  $" << totalManoObra
-             << "   ║  $" << totalRepuestos << "   ║" << endl;
+        char etiquetaMec[115];
+        copiarCadenaSegura(etiquetaMec, m.nombre, 100);
+        if (m.eliminado) {
+            int len = 0;
+            while (etiquetaMec[len] != '\0') len++;
+            const char* suf = " (BAJA)";
+            int k = 0;
+            while (suf[k] != '\0' && len < 114) {
+                etiquetaMec[len++] = suf[k++];
+            }
+            etiquetaMec[len] = '\0';
+        }
+
+        cout << "║ " << left << setw(20) << etiquetaMec
+             << " ║ " << setw(9) << ordenesCerradas
+             << " ║ $" << setw(8) << fixed << setprecision(2) << totalManoObra
+             << " ║ $" << setw(8) << fixed << setprecision(2) << totalRepuestos
+             << " ║" << defaultfloat << endl;
     }
     cout << "╚══════════════════════╩═══════════╩═══════════╩═══════════╝" << endl;
 }
@@ -2134,8 +2139,6 @@ void mostrarListaVehiculosCompleta(){
     } else {
         mostrarMensajeResultadoVehiculo(res, "");
     }
-
-    cin.ignore(10000, '\n');
 }
 
 void uiRegistrarVehiculo(){
@@ -2259,9 +2262,9 @@ void uiBuscarVehiculo(){
         }
             mostrarMensajeResultadoVehiculo(res, "");
     } else if (op == 2) {
-        char placa[10];
+        char placa[10]{};
         cout << "Ingrese la placa: ";
-        cin >> placa;
+        cin >> setw(10) >> placa;
         cin.ignore(10000, '\n');
 
         Vehiculo v{};
@@ -2331,6 +2334,15 @@ void uiActualizarVehiculo(){
         cin.ignore(10000, '\n');
     }
 
+    cout << "Nuevo Kilometraje (>= " << actual.kilometraje << "): ";
+    if (!(cin >> nuevosDatos.kilometraje)) {
+        cin.clear();
+        cin.ignore(10000, '\n');
+        nuevosDatos.kilometraje = -1;
+    } else {
+        cin.ignore(10000, '\n');
+    }
+
     cout << "Nuevo Nombre del Propietario: ";
     cin.getline(nuevosDatos.nombrePropietario, 100);
 
@@ -2385,8 +2397,6 @@ void uiListarVehiculos(){
     } else {
         mostrarMensajeResultadoVehiculo(res, "");
     }
-
-    cin.ignore(10000, '\n');
 }
 
 //Mecanicos UI
@@ -3096,7 +3106,7 @@ void uiListarOrdenes() {
     if (op == 1) {
         char estadoBuscado[15]{};
         cout << "Ingrese el estado (ABIERTA / CERRADA / ANULADA): ";
-        cin >> estadoBuscado;
+        cin >> setw(15) >> estadoBuscado;
         cin.ignore(10000, '\n');
 
         CodigoResultado res = listarOrdenesPorEstado(estadoBuscado, lista, cantidad, hayMas);
@@ -3167,6 +3177,49 @@ void menuMantenimiento() {
     cout << "║ 0. Volver al menú principal               ║" << endl;
     cout << "╚═══════════════════════════════════════════╝" << endl;
     cout << "Seleccione una opción: ";
+}
+
+void uiReporteHistorialVehiculo() {
+    char placa[10]{};
+    cout << "Ingrese la placa del vehículo: ";
+    cin >> setw(10) >> placa;
+    cin.ignore(10000, '\n');
+    reporteHistorialVehiculo(placa);
+}
+
+void uiErrorInicializacionSistema() {
+    cout << "ERROR CRÍTICO: No se pudieron inicializar los archivos en 'datos/'." << endl;
+}
+
+void uiConfigurarTallerInicial(Taller &datosTaller) {
+    cout << "=== CONFIGURACIÓN INICIAL DEL TALLER (PRIMER ARRANQUE) ===" << endl;
+    cout << "Nombre del taller: "; cin.getline(datosTaller.nombre, 100);
+    cout << "RIF: ";               cin.getline(datosTaller.rif, 20);
+    cout << "Dirección: ";         cin.getline(datosTaller.direccion, 200);
+    cout << "Teléfono: ";          cin.getline(datosTaller.telefono, 20);
+    guardarTaller(datosTaller);
+    cout << "\n✓ Datos del taller guardados en '" << RUTA_TALLER << "'." << endl;
+    pausar();
+}
+
+void uiOpcionInvalida() {
+    cout << "Opcion invalida." << endl;
+}
+
+void uiOpcionPrincipalInvalida() {
+    cout << "Escoja una opción válida (0-6).\n" << endl;
+}
+
+void uiMensajeSalida() {
+    cout << "Cerrando programa. Hasta pronto..." << endl;
+}
+
+void uiTallerCargado(const Taller &datosTaller) {
+    cout << "\n✓ Taller '" << datosTaller.nombre << "' cargado desde '" << RUTA_TALLER << "'." << endl;
+    cout << "  /\\_/\\  " << endl;
+    cout << "  ( o.o )  " << endl;
+    cout << "   > ^ <   " << endl;
+    pausar();
 }
 
 // ==================================================
@@ -3321,14 +3374,13 @@ void prepoblarDatosIniciales() {
     agregarRepuestoAOrden(idOrd, 11, 4);
 }
 
-
 int main () {
     #ifdef _WIN32
         SetConsoleOutputCP(65001);
     #endif
     // 1. Inicializar carpeta datos/ y archivos binarios de entidades
     if (!inicializarArchivosSistema()) {
-        cout << "ERROR CRÍTICO: No se pudieron inicializar los archivos en 'datos/'." << endl;
+        uiErrorInicializacionSistema();
         return 1;
     }
     prepoblarDatosIniciales();
@@ -3336,16 +3388,10 @@ int main () {
     // 2. Cargar o crear datos/taller.bin (Sección 1.1)
     Taller datosTaller;
     if (!existeArchivoTaller()) {
-        cout << "=== CONFIGURACIÓN INICIAL DEL TALLER (PRIMER ARRANQUE) ===" << endl;
-        cout << "Nombre del taller: "; cin.getline(datosTaller.nombre, 100);
-        cout << "RIF: ";               cin.getline(datosTaller.rif, 20);
-        cout << "Dirección: ";         cin.getline(datosTaller.direccion, 200);
-        cout << "Teléfono: ";          cin.getline(datosTaller.telefono, 20);
-        guardarTaller(datosTaller);
-        cout << "\n✓ Datos del taller guardados en '" << RUTA_TALLER << "'." << endl;
-        pausar();
+        uiConfigurarTallerInicial(datosTaller);
     } else {
         leerTaller(datosTaller);
+        uiTallerCargado(datosTaller);
     }
 
     int mayuya = 0;
@@ -3429,7 +3475,8 @@ int main () {
                             break;
                         default:
                             cin.ignore(10000, '\n');
-                            cout << "Opcion invalida." << endl;
+                            uiOpcionInvalida();
+                            pausar();
                             limpiar();
                             break;
                     }
@@ -3479,7 +3526,8 @@ int main () {
                             break;  
                         default: 
                             cin.ignore(10000, '\n');
-                            cout << "Opcion invalida." << endl;
+                            uiOpcionInvalida();
+                            pausar();
                             limpiar();
                             break;
                     }
@@ -3541,7 +3589,8 @@ int main () {
                             break;
                         default:
                             cin.ignore(10000, '\n');
-                            cout << "Opcion invalida." << endl;
+                            uiOpcionInvalida();
+                            pausar();
                             limpiar();
                             break;
                     }
@@ -3606,8 +3655,10 @@ int main () {
                         case 0:
                             break;
                         default:
+                            cin.ignore(10000, '\n');
+                            uiOpcionInvalida();
+                            pausar();
                             limpiar();
-                            cout << "Opcion invalida." << endl;
                             break;
                     }
                 }while(mayuya2 != 0);
@@ -3624,10 +3675,7 @@ int main () {
                     if (!(cin >> mayuya2)) { if (cin.eof()) { mayuya2 = 0; break; } cin.clear(); cin.ignore(10000, '\n'); mayuya2 = -1; }
                     switch (mayuya2) {
                         case 1: {
-                            char placa[10];
-                            cout << "Ingrese la placa del vehículo: "; cin >> placa;
-                            cin.ignore(10000, '\n');
-                            reporteHistorialVehiculo(placa);
+                            uiReporteHistorialVehiculo();
                             pausar();
                             limpiar();
                             break;
@@ -3647,7 +3695,12 @@ int main () {
                             break;
                         }
                         case 0: break;
-                        default: cin.ignore(10000, '\n'); cout << "Opción inválida." << endl; pausar(); break;
+                        default:
+                            cin.ignore(10000, '\n');
+                            uiOpcionInvalida();
+                            pausar();
+                            limpiar();
+                            break;
                     }
                 } while (mayuya2 != 0);
                 break;
@@ -3666,7 +3719,7 @@ int main () {
                         }
                         cin.clear();
                         cin.ignore(10000, '\n');
-                        cout << "Opción inválida." << endl;
+                        uiOpcionInvalida();
                         pausar();
                         limpiar();
                         continue;
@@ -3689,7 +3742,7 @@ int main () {
                             break;
                         default:
                             cin.ignore(10000, '\n');
-                            cout << "Opción inválida." << endl;
+                            uiOpcionInvalida();
                             pausar();
                             limpiar();
                             break;
@@ -3697,11 +3750,11 @@ int main () {
                 } while (mayuya2 != 0);
                 break;
             } case 0: {
-                cout << "Cerrando programa. Hasta pronto..." << endl;
+                uiMensajeSalida();
                 break;
             } default:
                 cin.ignore(10000, '\n');
-                cout << "Escoja una opción válida (0-6).\n" << endl;
+                uiOpcionInvalida();
                 pausar();
                 limpiar();
             break;
