@@ -1,0 +1,17 @@
+{
+    "configurations": [
+        {
+            "name": "MinGW",
+            "compilerPath": "C:\\msys64\\mingw64\\bin\\g++.exe",
+            "includePath": [
+                "${workspaceFolder}",
+                "${workspaceFolder}\\TallerMecanico_V3.0",
+                "${workspaceFolder}\\TallerMecanico_V3.0\\**"
+            ],
+            "cStandard": "c17",
+            "cppStandard": "c++17",
+            "intelliSenseMode": "windows-gcc-x64"
+        }
+    ],
+    "version": 4
+}
