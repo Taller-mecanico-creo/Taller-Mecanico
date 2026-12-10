@@ -1,0 +1,25 @@
+disponibles Norte
+prestar P1
+prestar P1
+prestamos P1
+prestar P2
+disponibles Norte
+devolver P1
+devolver P1
+prestar P1
+prestamos P1
+disponibles Norte
+prestar X1
+prestamos X1
+mantenimiento P1
+devolver P1
+mantenimiento P1
+prestar P1
+trasladar P1 Sur
+disponibles Norte
+habilitar P1
+trasladar P1 Sur
+disponibles Norte
+disponibles Sur
+prestamos P1
+fin

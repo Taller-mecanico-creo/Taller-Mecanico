@@ -1,0 +1,10 @@
+1,Eternatus,690
+2,Rayquaza,680
+3,Dialga,680
+4,Palkia,680
+5,Giratina,680
+6,Reshiram,680
+7,Zekrom,680
+8,Koraidon,670
+9,Miraidon,670
+10,Kyurem,660
