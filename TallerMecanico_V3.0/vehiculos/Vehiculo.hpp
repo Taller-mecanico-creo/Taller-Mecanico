@@ -5,6 +5,10 @@
 #include <ctime>
 #include <type_traits>
 
+namespace tm_v3 {
+
+class GestorArchivos;
+
 class Vehiculo {
 private:
     int id;
@@ -20,6 +24,12 @@ private:
     bool eliminado;
     time_t fechaCreacion;
     time_t fechaUltimaModificacion;
+
+    friend class GestorArchivos;
+    void setId(int nuevoId);
+    void setEliminado(bool estado);
+    void setFechaCreacion(std::time_t fecha);
+    void setFechaUltimaModificacion(std::time_t fecha);
 
 public:
     Vehiculo();
@@ -52,20 +62,17 @@ public:
     bool setNombrePropietario(const char* nuevoNombre);
     bool setCedulaPropietario(const char* nuevaCedula);
     bool setTelefonoPropietario(const char* nuevoTelefono);
+    bool establecerPlacaNormalizada(const char* placaNorm);
 
     bool estaCompleto() const;
     static std::size_t tamanioBytes();
-
-    void setId(int nuevoId);
-    void setEliminado(bool estado);
-    void setFechaCreacion(time_t fecha);
-    void setFechaUltimaModificacion(time_t fecha);
-    void establecerPlacaNormalizada(const char* placaNorm);
 };
 
 static_assert(sizeof(Vehiculo) == 288,
               "El tamanio de Vehiculo debe coincidir exactamente con el struct del Proyecto 2");
 static_assert(std::is_trivially_copyable<Vehiculo>::value,
               "Vehiculo debe ser trivialmente copiable para persistencia binaria");
+            
+} // namespace tm_v3
 
 #endif
