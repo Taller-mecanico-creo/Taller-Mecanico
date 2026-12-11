@@ -8,7 +8,8 @@ SRCS = utilidades/Validaciones.cpp \
        vehiculos/Vehiculo.cpp \
        vehiculos/OperacionesVehiculos.cpp \
        ordenes/DetalleOrden.cpp \
-       ordenes/OrdenServicio.cpp
+       ordenes/OrdenServicio.cpp \
+       ordenes/OperacionesOrdenes.cpp
 
 OBJS   = $(SRCS:.cpp=.o)
 TARGET = taller_mecanico.exe
@@ -16,7 +17,7 @@ TARGET = taller_mecanico.exe
 all: $(TARGET)
 
 $(TARGET): $(OBJS)
-	$(CXX) $(CXXFLAGS) -o $@ $(OBJS)
+	$(CXX) -o $@ $(OBJS)
 
 %.o: %.cpp
 	$(CXX) $(CXXFLAGS) -c $< -o $@
