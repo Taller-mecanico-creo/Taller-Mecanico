@@ -6,46 +6,53 @@
 
 namespace tm_v3 {
 
-CodigoResultado OperacionesTaller::cargar(Taller& salida) {
+bool OperacionesTaller::inicializarArchivosSistema() {
+    GestorArchivos::crearDirectorio("datos");
+
+    bool okVeh = GestorArchivos::inicializarArchivo(RUTA_VEHICULOS);
+    bool okMec = GestorArchivos::inicializarArchivo(RUTA_MECANICOS);
+    bool okRep = GestorArchivos::inicializarArchivo(RUTA_REPUESTOS);
+    bool okOrd = GestorArchivos::inicializarArchivo(RUTA_ORDENES);
+
+    return okVeh && okMec && okRep && okOrd;
+}
+
+bool OperacionesTaller::existeArchivoTaller() {
     std::ifstream archivo(RUTA_TALLER, std::ios::binary);
-    if (!archivo.is_open()) {
-        return CodigoResultado::NO_EXISTE;
-    }
+    if (!archivo.is_open()) return false;
 
     archivo.seekg(0, std::ios::end);
-    if (archivo.tellg() < static_cast<std::streampos>(sizeof(Taller))) {
-        archivo.close();
-        return CodigoResultado::ERROR_ARCHIVO;
-    }
+    std::streampos tam = archivo.tellg();
+    archivo.close();
+
+    return tam >= static_cast<std::streampos>(sizeof(Taller));
+}
+
+bool OperacionesTaller::guardarTaller(Taller datos) {
+    if (!datos.estaCompleto()) return false;
+
+    datos.setFechaUltimaModificacion(std::time(nullptr));
+
+    std::ofstream archivo(RUTA_TALLER, std::ios::binary | std::ios::out | std::ios::trunc);
+    if (!archivo.is_open()) return false;
+
+    archivo.write(reinterpret_cast<const char*>(&datos), sizeof(Taller));
+    bool ok = archivo.good();
+    archivo.close();
+
+    return ok;
+}
+
+bool OperacionesTaller::leerTaller(Taller& salida) {
+    std::ifstream archivo(RUTA_TALLER, std::ios::binary);
+    if (!archivo.is_open()) return false;
 
     archivo.seekg(0, std::ios::beg);
     archivo.read(reinterpret_cast<char*>(&salida), sizeof(Taller));
     bool ok = archivo.good();
     archivo.close();
 
-    return ok ? CodigoResultado::OK : CodigoResultado::ERROR_ARCHIVO;
-}
-
-CodigoResultado OperacionesTaller::guardar(const Taller& datos) {
-    if (!datos.estaCompleto()) {
-        return CodigoResultado::DATOS_INVALIDOS;
-    }
-
-    GestorArchivos::crearDirectorio("datos");
-
-    Taller copia = datos;
-    copia.setFechaUltimaModificacion(std::time(nullptr));
-
-    std::ofstream archivo(RUTA_TALLER, std::ios::binary | std::ios::out | std::ios::trunc);
-    if (!archivo.is_open()) {
-        return CodigoResultado::ERROR_ARCHIVO;
-    }
-
-    archivo.write(reinterpret_cast<const char*>(&copia), sizeof(Taller));
-    bool ok = archivo.good();
-    archivo.close();
-
-    return ok ? CodigoResultado::OK : CodigoResultado::ERROR_ARCHIVO;
+    return ok;
 }
 
 } // namespace tm_v3
