@@ -15,6 +15,7 @@ public:
     static int contarOrdenesAbiertasPorMecanico(int idMecanico);
     static bool tieneOrdenAbiertaVehiculo(int idVehiculo, int& idOrdenConflictiva);
     static bool vehiculoTieneOrdenes(int idVehiculo);
+    static bool repuestoUsadoEnOrdenes(int idRepuesto);
 
     static CodigoResultado abrirOrden(int idVehiculo,
                                       int idMecanico,
@@ -35,6 +36,10 @@ public:
                                            int& cantidad,
                                            bool& hayMas);
     static CodigoResultado listarPorVehiculo(int idVehiculo,
+                                             OrdenServicio resultados[],
+                                             int& cantidad,
+                                             bool& hayMas);
+    static CodigoResultado listarPorMecanico(int idMecanico,
                                              OrdenServicio resultados[],
                                              int& cantidad,
                                              bool& hayMas);

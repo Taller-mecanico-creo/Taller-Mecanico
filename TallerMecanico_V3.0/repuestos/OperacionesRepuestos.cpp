@@ -1,5 +1,6 @@
 #include "OperacionesRepuestos.hpp"
 #include "../persistencia/GestorArchivos.hpp"
+#include "../ordenes/OperacionesOrdenes.hpp"
 #include "../utilidades/Validaciones.hpp"
 #include "../utilidades/Formatos.hpp"
 
@@ -132,6 +133,10 @@ CodigoResultado OperacionesRepuestos::eliminar(int idRepuesto) {
     Repuesto r;
     CodigoResultado res = buscarPorID(idRepuesto, r);
     if (res != CodigoResultado::OK) return res;
+
+    if (OperacionesOrdenes::repuestoUsadoEnOrdenes(idRepuesto)) {
+        return CodigoResultado::TIENE_RELACIONES;
+    }
 
     return GestorArchivos::eliminar<Repuesto>(RUTA_REPUESTOS, idRepuesto);
 }

@@ -1,5 +1,6 @@
 #include "OperacionesVehiculos.hpp"
 #include "../persistencia/GestorArchivos.hpp"
+#include "../ordenes/OperacionesOrdenes.hpp"
 #include "../utilidades/Validaciones.hpp"
 #include "../utilidades/Formatos.hpp"
 
@@ -86,21 +87,17 @@ CodigoResultado OperacionesVehiculos::listarActivos(Vehiculo resultados[], int& 
 
 CodigoResultado OperacionesVehiculos::actualizar(int id, const char* marca, const char* modelo, int anio,
                                                  const char* nombreProp, const char* cedulaProp, const char* telefonoProp) {
-    Vehiculo actual;
-    CodigoResultado res = buscarPorID(id, actual);
+    Vehiculo v;
+    CodigoResultado res = buscarPorID(id, v);
     if (res != CodigoResultado::OK) return res;
 
-    Vehiculo copia = actual;
-    if (!copia.setMarca(marca) ||
-        !copia.setModelo(modelo) ||
-        !copia.setAnio(anio) ||
-        !copia.setNombrePropietario(nombreProp) ||
-        !copia.setCedulaPropietario(cedulaProp) ||
-        !copia.setTelefonoPropietario(telefonoProp)) {
+    if (!v.setMarca(marca) || !v.setModelo(modelo) || !v.setAnio(anio) ||
+        !v.setNombrePropietario(nombreProp) || !v.setCedulaPropietario(cedulaProp) ||
+        !v.setTelefonoPropietario(telefonoProp)) {
         return CodigoResultado::DATOS_INVALIDOS;
     }
 
-    return GestorArchivos::sobrescribir<Vehiculo>(RUTA_VEHICULOS, copia);
+    return GestorArchivos::sobrescribir<Vehiculo>(RUTA_VEHICULOS, v);
 }
 
 CodigoResultado OperacionesVehiculos::eliminar(int id) {
@@ -108,7 +105,9 @@ CodigoResultado OperacionesVehiculos::eliminar(int id) {
     CodigoResultado res = buscarPorID(id, v);
     if (res != CodigoResultado::OK) return res;
 
-    // TODO Paso 4: verificar que no tenga órdenes asociadas en ordenes.bin
+    if (OperacionesOrdenes::vehiculoTieneOrdenes(id)) {
+        return CodigoResultado::TIENE_RELACIONES;
+    }
 
     return GestorArchivos::eliminar<Vehiculo>(RUTA_VEHICULOS, id);
 }

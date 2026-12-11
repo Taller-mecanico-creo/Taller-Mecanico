@@ -51,12 +51,31 @@ bool OperacionesOrdenes::vehiculoTieneOrdenes(int idVehiculo) {
     return tiene;
 }
 
+bool OperacionesOrdenes::repuestoUsadoEnOrdenes(int idRepuesto) {
+    if (idRepuesto <= 0) return false;
+
+    bool usado = false;
+    GestorArchivos::recorrer<OrdenServicio>(RUTA_ORDENES, [&](const OrdenServicio& o) {
+        if (!o.isEliminado()) {
+            DetalleOrden det;
+            for (int i = 0; i < o.getNumDetalles(); ++i) {
+                if (o.getDetalle(i, det) && det.getIdRepuesto() == idRepuesto) {
+                    usado = true;
+                    return false;
+                }
+            }
+        }
+        return true;
+    });
+    return usado;
+}
+
 CodigoResultado OperacionesOrdenes::abrirOrden(int idVehiculo,
-                                                int idMecanico,
-                                                const char* fechaApertura,
-                                                const char* descripcionFalla,
-                                                int kilometrajeIngreso,
-                                                int& idOrdenAsignado) {
+                                               int idMecanico,
+                                               const char* fechaApertura,
+                                               const char* descripcionFalla,
+                                               int kilometrajeIngreso,
+                                               int& idOrdenAsignado) {
     idOrdenAsignado = 0;
 
     if (!Validaciones::validarFecha(fechaApertura) ||
@@ -88,7 +107,7 @@ CodigoResultado OperacionesOrdenes::abrirOrden(int idVehiculo,
         return CodigoResultado::ORDEN_YA_ABIERTA;
     }
 
-    if (contarOrdenesAbiertasPorMecanico(idMecanico) >= 3) {
+    if (contarOrdenesAbiertasPorMecanico(idMecanico) >= 5) {
         return CodigoResultado::LIMITE_ORDENES_MECANICO;
     }
 
@@ -216,19 +235,22 @@ CodigoResultado OperacionesOrdenes::anularOrden(int idOrden) {
     CodigoResultado resO = buscarPorID(idOrden, orden);
     if (resO != CodigoResultado::OK) return resO;
 
+    bool estabaAbierta = orden.estaAbierta();
     CodigoResultado resAnular = orden.anular();
     if (resAnular != CodigoResultado::OK) return resAnular;
 
     CodigoResultado resOrd = GestorArchivos::sobrescribir<OrdenServicio>(RUTA_ORDENES, orden);
     if (resOrd != CodigoResultado::OK) return resOrd;
 
-    for (int i = 0; i < orden.getNumDetalles(); ++i) {
-        DetalleOrden det;
-        if (orden.getDetalle(i, det)) {
-            Repuesto rep;
-            if (GestorArchivos::leerPorID<Repuesto>(RUTA_REPUESTOS, det.getIdRepuesto(), rep) == CodigoResultado::OK) {
-                rep.setStock(rep.getStock() + det.getCantidad());
-                GestorArchivos::sobrescribir<Repuesto>(RUTA_REPUESTOS, rep);
+    if (estabaAbierta) {
+        for (int i = 0; i < orden.getNumDetalles(); ++i) {
+            DetalleOrden det;
+            if (orden.getDetalle(i, det)) {
+                Repuesto rep;
+                if (GestorArchivos::leerPorID<Repuesto>(RUTA_REPUESTOS, det.getIdRepuesto(), rep) == CodigoResultado::OK) {
+                    rep.setStock(rep.getStock() + det.getCantidad());
+                    GestorArchivos::sobrescribir<Repuesto>(RUTA_REPUESTOS, rep);
+                }
             }
         }
     }
@@ -276,6 +298,30 @@ CodigoResultado OperacionesOrdenes::listarPorVehiculo(int idVehiculo,
 
     CodigoResultado res = GestorArchivos::recorrer<OrdenServicio>(RUTA_ORDENES, [&](const OrdenServicio& o) {
         if (!o.isEliminado() && o.getIdVehiculo() == idVehiculo) {
+            if (cantidad < MAX_RESULTADOS) {
+                resultados[cantidad++] = o;
+            } else {
+                hayMas = true;
+                return false;
+            }
+        }
+        return true;
+    });
+
+    if (res != CodigoResultado::OK) return res;
+    return (cantidad > 0) ? CodigoResultado::OK : CodigoResultado::NO_EXISTE;
+}
+
+CodigoResultado OperacionesOrdenes::listarPorMecanico(int idMecanico,
+                                                      OrdenServicio resultados[],
+                                                      int& cantidad,
+                                                      bool& hayMas) {
+    cantidad = 0;
+    hayMas   = false;
+    if (idMecanico <= 0) return CodigoResultado::DATOS_INVALIDOS;
+
+    CodigoResultado res = GestorArchivos::recorrer<OrdenServicio>(RUTA_ORDENES, [&](const OrdenServicio& o) {
+        if (!o.isEliminado() && o.getIdMecanico() == idMecanico) {
             if (cantidad < MAX_RESULTADOS) {
                 resultados[cantidad++] = o;
             } else {
