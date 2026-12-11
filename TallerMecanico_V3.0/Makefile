@@ -1,15 +1,22 @@
 CXX      = g++
 CXXFLAGS = -std=c++17 -Wall -Wextra -I.
 
-SRCS = utilidades/Validaciones.cpp \
+SRCS = main.cpp \
+       utilidades/Validaciones.cpp \
        utilidades/Formatos.cpp \
        taller/Taller.cpp \
        taller/OperacionesTaller.cpp \
        vehiculos/Vehiculo.cpp \
        vehiculos/OperacionesVehiculos.cpp \
+       mecanicos/Mecanico.cpp \
+       mecanicos/OperacionesMecanicos.cpp \
+       repuestos/Repuesto.cpp \
+       repuestos/OperacionesRepuestos.cpp \
        ordenes/DetalleOrden.cpp \
        ordenes/OrdenServicio.cpp \
-       ordenes/OperacionesOrdenes.cpp
+       ordenes/OperacionesOrdenes.cpp \
+       ordenes/Reportes.cpp \
+       interfaz/Interfaz.cpp
 
 OBJS   = $(SRCS:.cpp=.o)
 TARGET = taller_mecanico.exe
