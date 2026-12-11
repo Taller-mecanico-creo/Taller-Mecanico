@@ -1,20 +1,10 @@
 #include "OperacionesTaller.hpp"
 #include "../persistencia/GestorArchivos.hpp"
-#include "../utilidades/Validaciones.hpp"
-#include <cstring>
+#include "../utilidades/TiposBase.hpp"
+#include <ctime>
 #include <fstream>
 
 namespace tm_v3 {
-
-namespace {
-bool tallerValido(const Taller& t) {
-    if (!Validaciones::textoNoVacio(t.getNombre()))    return false;
-    if (!Validaciones::validarRif(t.getRif()))         return false;
-    if (!Validaciones::textoNoVacio(t.getDireccion())) return false;
-    if (!Validaciones::textoNoVacio(t.getTelefono()))  return false;
-    return true;
-}
-} // namespace
 
 CodigoResultado OperacionesTaller::cargar(Taller& salida) {
     std::ifstream archivo(RUTA_TALLER, std::ios::binary);
@@ -22,40 +12,40 @@ CodigoResultado OperacionesTaller::cargar(Taller& salida) {
         return CodigoResultado::NO_EXISTE;
     }
 
-    Taller temp;
-    archivo.read(reinterpret_cast<char*>(&temp), sizeof(Taller));
-    bool lecturaOk = archivo.good() ||
-                     (archivo.eof() && archivo.gcount() == static_cast<std::streamsize>(sizeof(Taller)));
-    archivo.close();
-
-    if (!lecturaOk) {
+    archivo.seekg(0, std::ios::end);
+    if (archivo.tellg() < static_cast<std::streampos>(sizeof(Taller))) {
+        archivo.close();
         return CodigoResultado::ERROR_ARCHIVO;
     }
-    if (!tallerValido(temp)) {
-        return CodigoResultado::DATOS_INVALIDOS;
-    }
 
-    salida = temp;
-    return CodigoResultado::OK;
+    archivo.seekg(0, std::ios::beg);
+    archivo.read(reinterpret_cast<char*>(&salida), sizeof(Taller));
+    bool ok = archivo.good();
+    archivo.close();
+
+    return ok ? CodigoResultado::OK : CodigoResultado::ERROR_ARCHIVO;
 }
 
 CodigoResultado OperacionesTaller::guardar(const Taller& datos) {
-    if (!tallerValido(datos)) {
+    if (!datos.estaCompleto()) {
         return CodigoResultado::DATOS_INVALIDOS;
     }
 
-    GestorArchivos::crearDirectorio(CARPETA_DATOS);
+    GestorArchivos::crearDirectorio("datos");
 
-    std::ofstream archivo(RUTA_TALLER, std::ios::binary | std::ios::trunc);
+    Taller copia = datos;
+    copia.setFechaUltimaModificacion(std::time(nullptr));
+
+    std::ofstream archivo(RUTA_TALLER, std::ios::binary | std::ios::out | std::ios::trunc);
     if (!archivo.is_open()) {
         return CodigoResultado::ERROR_ARCHIVO;
     }
 
-    archivo.write(reinterpret_cast<const char*>(&datos), sizeof(Taller));
-    bool escrituraOk = archivo.good();
+    archivo.write(reinterpret_cast<const char*>(&copia), sizeof(Taller));
+    bool ok = archivo.good();
     archivo.close();
 
-    return escrituraOk ? CodigoResultado::OK : CodigoResultado::ERROR_ARCHIVO;
+    return ok ? CodigoResultado::OK : CodigoResultado::ERROR_ARCHIVO;
 }
 
 } // namespace tm_v3
